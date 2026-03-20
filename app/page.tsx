@@ -2,57 +2,230 @@
 
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+
+const PERSONALITIES = {
+  tsundere: '💢 ツンデレちゃん',
+  keigo: '🎩 丁寧な敬語',
+  frank: '😊 フランク',
+} as const
+
+type PersonalityKey = keyof typeof PERSONALITIES
+
+// キャラクターごとに別々のキーで保存
+const getStorageKey = (p: PersonalityKey) => `ai-chat-history-${p}`
 
 export default function Page() {
   const [input, setInput] = useState('')
-  const { messages, sendMessage } = useChat({
+  const [personality, setPersonality] = useState<PersonalityKey>('tsundere')
+
+  const { messages, sendMessage, setMessages } = useChat({
     transport: new DefaultChatTransport({
       api: '/api/chat',
     }),
   })
 
+  // キャラクター切り替え時に履歴を切り替える
+  useEffect(() => {
+    // 現在の会話を保存してから切り替え
+    const saved = localStorage.getItem(getStorageKey(personality))
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved)
+        setMessages(parsed)
+      } catch {
+        localStorage.removeItem(getStorageKey(personality))
+        setMessages([])
+      }
+    } else {
+      setMessages([])
+    }
+  }, [personality])
+
+  // メッセージが変わるたびに現在のキャラクターの履歴を保存
+  useEffect(() => {
+    if (messages.length > 0) {
+      localStorage.setItem(getStorageKey(personality), JSON.stringify(messages))
+    }
+  }, [messages])
+
+  // 送信処理
+  const handleSend = () => {
+    if (!input.trim()) return
+    sendMessage(
+      { parts: [{ type: 'text', text: input }] },
+      { body: { personality } }
+    )
+    setInput('')
+  }
+
+  // 現在のキャラクターの履歴を削除
+  const handleClear = () => {
+    if (confirm(`${PERSONALITIES[personality]}の履歴を削除しますか？`)) {
+      localStorage.removeItem(getStorageKey(personality))
+      setMessages([])
+    }
+  }
+
+  // 全キャラクターの履歴を削除
+  const handleClearAll = () => {
+    if (confirm('全キャラクターの履歴を削除しますか？')) {
+      Object.keys(PERSONALITIES).forEach(key => {
+        localStorage.removeItem(getStorageKey(key as PersonalityKey))
+      })
+      setMessages([])
+    }
+  }
+
   return (
     <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px' }}>
       <h1>🤖 My AI Chat (Gemini)</h1>
 
-      <div style={{ minHeight: '300px', border: '1px solid #ccc', padding: '10px', marginBottom: '10px' }}>
+      {/* 性格切り替えボタン */}
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+        {(Object.keys(PERSONALITIES) as PersonalityKey[]).map(key => (
+          <button
+            key={key}
+            onClick={() => setPersonality(key)}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '20px',
+              border: '2px solid',
+              cursor: 'pointer',
+              fontWeight: personality === key ? 'bold' : 'normal',
+              backgroundColor: personality === key ? '#0070f3' : 'white',
+              color: personality === key ? 'white' : '#0070f3',
+              borderColor: '#0070f3',
+            }}
+          >
+            {PERSONALITIES[key]}
+          </button>
+        ))}
+      </div>
+
+      {/* 現在の性格 ＋ 削除ボタン */}
+      <div style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: '8px',
+      }}>
+        <p style={{ color: '#666', fontSize: '14px', margin: 0 }}>
+          現在の性格：<strong>{PERSONALITIES[personality]}</strong>
+
+          <span style={{ color: '#999', fontSize: '12px' }}>
+            （{messages.length > 0 ? `${messages.length}件の履歴あり` : '履歴なし'}）
+          </span>
+        </p>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={handleClear}
+            style={{
+              padding: '4px 12px',
+              backgroundColor: 'white',
+              color: '#ff4444',
+              border: '1px solid #ff4444',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            🗑️ このキャラの履歴を削除
+          </button>
+          <button
+            onClick={handleClearAll}
+            style={{
+              padding: '4px 12px',
+              backgroundColor: 'white',
+              color: '#999',
+              border: '1px solid #999',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              fontSize: '12px',
+            }}
+          >
+            🗑️ 全履歴を削除
+          </button>
+        </div>
+      </div>
+
+      {/* メッセージ表示エリア */}
+      <div style={{
+        minHeight: '300px',
+        border: '1px solid #ccc',
+        padding: '10px',
+        marginBottom: '10px',
+        borderRadius: '8px',
+        maxHeight: '400px',
+        overflowY: 'auto',
+      }}>
         {messages.length === 0 && (
-          <p style={{ color: '#999' }}>メッセージを入力してください</p>
+          <p style={{ color: '#999' }}>
+            {PERSONALITIES[personality]}との会話を始めましょう！
+          </p>
         )}
         {messages.map((message, index) => (
-          <div key={index} style={{ marginBottom: '10px' }}>
-            <strong>{message.role === 'user' ? '👤 あなた' : '🤖 AI'}：</strong>
-            {message.parts.map((part, i) => {
-              if (part.type === 'text') {
-                return <p key={i} style={{ margin: '4px 0' }}>{part.text}</p>
-              }
-            })}
+          <div
+            key={index}
+            style={{
+              marginBottom: '12px',
+              textAlign: message.role === 'user' ? 'right' : 'left',
+            }}
+          >
+            {/* 名前表示 */}
+            <div style={{
+              fontSize: '11px',
+              color: '#999',
+              marginBottom: '2px',
+              textAlign: message.role === 'user' ? 'right' : 'left',
+            }}>
+              {message.role === 'user' ? '👤 あなた' : PERSONALITIES[personality]}
+            </div>
+            <span style={{
+              display: 'inline-block',
+              padding: '8px 12px',
+              borderRadius: '12px',
+              backgroundColor: message.role === 'user' ? '#0070f3' : '#f0f0f0',
+              color: message.role === 'user' ? 'white' : 'black',
+              maxWidth: '80%',
+              whiteSpace: 'pre-wrap',
+            }}>
+              {message.parts.map((part, i) => {
+                if (part.type === 'text') {
+                  return <span key={i}>{part.text}</span>
+                }
+              })}
+            </span>
           </div>
         ))}
       </div>
 
+      {/* 入力エリア */}
       <div style={{ display: 'flex', gap: '8px' }}>
         <input
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => {
-            if (e.key === 'Enter' && input.trim()) {
-              sendMessage({ parts: [{ type: 'text', text: input }] })
-              setInput('')
-            }
+            if (e.key === 'Enter') handleSend()
           }}
-          placeholder="メッセージを入力... (Enterで送信)"
-          style={{ flex: 1, padding: '8px' }}
+          placeholder={`${PERSONALITIES[personality]}にメッセージを送る...`}
+          style={{
+            flex: 1,
+            padding: '8px',
+            borderRadius: '8px',
+            border: '1px solid #ccc',
+          }}
         />
         <button
-          onClick={() => {
-            if (input.trim()) {
-              sendMessage({ parts: [{ type: 'text', text: input }] })
-              setInput('')
-            }
+          onClick={handleSend}
+          style={{
+            padding: '8px 16px',
+            backgroundColor: '#0070f3',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer',
           }}
-          style={{ padding: '8px 16px' }}
         >
           送信
         </button>
