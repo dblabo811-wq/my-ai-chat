@@ -12,22 +12,24 @@ const PERSONALITIES = {
 
 type PersonalityKey = keyof typeof PERSONALITIES
 
-// キャラクターごとに別々のキーで保存
 const getStorageKey = (p: PersonalityKey) => `ai-chat-history-${p}`
 
 export default function Page() {
   const [input, setInput] = useState('')
   const [personality, setPersonality] = useState<PersonalityKey>('tsundere')
+  const [currentPersonality, setCurrentPersonality] = useState<PersonalityKey>('tsundere')
 
-  const { messages, sendMessage, setMessages } = useChat({
+  const { messages, sendMessage, setMessages, status } = useChat({
     transport: new DefaultChatTransport({
       api: '/api/chat',
     }),
   })
 
-  // キャラクター切り替え時に履歴を切り替える
+  // 考え中かどうか
+  const isLoading = status === 'streaming' || status === 'submitted'
+
+  // キャラクター切り替え時に履歴を切り替え
   useEffect(() => {
-    // 現在の会話を保存してから切り替え
     const saved = localStorage.getItem(getStorageKey(personality))
     if (saved) {
       try {
@@ -40,26 +42,30 @@ export default function Page() {
     } else {
       setMessages([])
     }
+    setCurrentPersonality(personality)
   }, [personality])
 
-  // メッセージが変わるたびに現在のキャラクターの履歴を保存
+  // メッセージが変わるたびに保存
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem(getStorageKey(personality), JSON.stringify(messages))
+      localStorage.setItem(
+        getStorageKey(currentPersonality),
+        JSON.stringify(messages)
+      )
     }
   }, [messages])
 
   // 送信処理
   const handleSend = () => {
-    if (!input.trim()) return
+    if (!input.trim() || isLoading) return
     sendMessage(
       { parts: [{ type: 'text', text: input }] },
-      { body: { personality } }
+      { body: { personality: currentPersonality } }
     )
     setInput('')
   }
 
-  // 現在のキャラクターの履歴を削除
+  // このキャラの履歴を削除
   const handleClear = () => {
     if (confirm(`${PERSONALITIES[personality]}の履歴を削除しますか？`)) {
       localStorage.removeItem(getStorageKey(personality))
@@ -67,7 +73,7 @@ export default function Page() {
     }
   }
 
-  // 全キャラクターの履歴を削除
+  // 全キャラの履歴を削除
   const handleClearAll = () => {
     if (confirm('全キャラクターの履歴を削除しますか？')) {
       Object.keys(PERSONALITIES).forEach(key => {
@@ -86,16 +92,19 @@ export default function Page() {
         {(Object.keys(PERSONALITIES) as PersonalityKey[]).map(key => (
           <button
             key={key}
-            onClick={() => setPersonality(key)}
+            onClick={() => {
+              if (!isLoading) setPersonality(key)
+            }}
             style={{
               padding: '8px 16px',
               borderRadius: '20px',
               border: '2px solid',
-              cursor: 'pointer',
+              cursor: isLoading ? 'not-allowed' : 'pointer',
               fontWeight: personality === key ? 'bold' : 'normal',
               backgroundColor: personality === key ? '#0070f3' : 'white',
               color: personality === key ? 'white' : '#0070f3',
               borderColor: '#0070f3',
+              opacity: isLoading ? 0.6 : 1,
             }}
           >
             {PERSONALITIES[key]}
@@ -159,7 +168,7 @@ export default function Page() {
         maxHeight: '400px',
         overflowY: 'auto',
       }}>
-        {messages.length === 0 && (
+        {messages.length === 0 && !isLoading && (
           <p style={{ color: '#999' }}>
             {PERSONALITIES[personality]}との会話を始めましょう！
           </p>
@@ -198,6 +207,28 @@ export default function Page() {
             </span>
           </div>
         ))}
+
+        {/* 考え中の表示 */}
+        {isLoading && (
+          <div style={{ textAlign: 'left', marginBottom: '12px' }}>
+            <div style={{
+              fontSize: '11px',
+              color: '#999',
+              marginBottom: '2px',
+            }}>
+              {PERSONALITIES[currentPersonality]}
+            </div>
+            <span style={{
+              display: 'inline-block',
+              padding: '8px 12px',
+              borderRadius: '12px',
+              backgroundColor: '#f0f0f0',
+              color: '#666',
+            }}>
+              ⏳ 考え中...
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 入力エリア */}
@@ -208,26 +239,34 @@ export default function Page() {
           onKeyDown={e => {
             if (e.key === 'Enter') handleSend()
           }}
-          placeholder={`${PERSONALITIES[personality]}にメッセージを送る...`}
+          placeholder={
+            isLoading
+              ? '返答を待っています...'
+              : `${PERSONALITIES[personality]}にメッセージを送る...`
+          }
+          disabled={isLoading}
           style={{
             flex: 1,
             padding: '8px',
             borderRadius: '8px',
             border: '1px solid #ccc',
+            backgroundColor: isLoading ? '#f5f5f5' : 'white',
+            cursor: isLoading ? 'not-allowed' : 'text',
           }}
         />
         <button
           onClick={handleSend}
+          disabled={isLoading}
           style={{
             padding: '8px 16px',
-            backgroundColor: '#0070f3',
+            backgroundColor: isLoading ? '#ccc' : '#0070f3',
             color: 'white',
             border: 'none',
             borderRadius: '8px',
-            cursor: 'pointer',
+            cursor: isLoading ? 'not-allowed' : 'pointer',
           }}
         >
-          送信
+          {isLoading ? '⏳' : '送信'}
         </button>
       </div>
     </div>
