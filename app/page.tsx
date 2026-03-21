@@ -164,7 +164,7 @@ export default function Page() {
   return (
     <div className="flex flex-col h-screen max-w-2xl mx-auto bg-white shadow-xl">
       <header className="border-b px-4 py-3 space-y-2 shrink-0">
-        <h1 className="text-lg font-bold text-gray-700">🤖 AIチャット</h1>
+        <h1 className="text-lg font-bold text-gray-700">🤖 AIチャット v2</h1>
 
         <div className="flex gap-2 flex-wrap">
           {(Object.keys(PERSONALITIES) as PersonalityKey[]).map((p) => (
