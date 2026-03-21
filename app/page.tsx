@@ -1,274 +1,214 @@
 'use client'
-
+import { useMemo, useEffect, useRef, useState } from 'react'
 import { useChat } from '@ai-sdk/react'
 import { DefaultChatTransport } from 'ai'
-import { useState, useEffect } from 'react'
+import type { UIMessage } from 'ai'
 
 const PERSONALITIES = {
-  tsundere: '💢 ツンデレちゃん',
-  keigo: '🎩 丁寧な敬語',
-  frank: '😊 フランク',
+  tsundere: { label: '😤 ツンデレ' },
+  keigo: { label: '🙏 敬語' },
+  frank: { label: '😎 フランク' },
 } as const
-
 type PersonalityKey = keyof typeof PERSONALITIES
 
-const getStorageKey = (p: PersonalityKey) => `ai-chat-history-${p}`
+const MODELS = {
+  gemini_flash: { label: '⚡ Gemini 2.5 Flash' },
+  groq_llama: { label: '🦙 Llama 3.3 70B' },
+  groq_gemma: { label: '🔷 Llama 3.1 8B' },
+} as const
+type ModelKey = keyof typeof MODELS
 
-export default function Page() {
-  const [input, setInput] = useState('')
-  const [personality, setPersonality] = useState<PersonalityKey>('tsundere')
-  const [currentPersonality, setCurrentPersonality] = useState<PersonalityKey>('tsundere')
+function getHistoryKey(p: PersonalityKey, m: ModelKey): string {
+  return `ai-chat-history-${p}-${m}`
+}
 
-  const { messages, sendMessage, setMessages, status } = useChat({
-    transport: new DefaultChatTransport({
-      api: '/api/chat',
-    }),
+function loadMessages(p: PersonalityKey, m: ModelKey): UIMessage[] {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(getHistoryKey(p, m))
+    if (!raw) return []
+    return JSON.parse(raw) as UIMessage[]
+  } catch {
+    return []
+  }
+}
+
+function saveMessages(p: PersonalityKey, m: ModelKey, msgs: UIMessage[]) {
+  if (typeof window === 'undefined') return
+  try {
+    localStorage.setItem(getHistoryKey(p, m), JSON.stringify(msgs))
+  } catch { }
+}
+
+function clearHistory(p: PersonalityKey, m: ModelKey) {
+  if (typeof window === 'undefined') return
+  localStorage.removeItem(getHistoryKey(p, m))
+}
+
+function ChatWindow({
+  personality,
+  model,
+}: {
+  personality: PersonalityKey
+  model: ModelKey
+}) {
+  const savedMessages = useMemo(
+    () => loadMessages(personality, model),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/chat',
+        body: { personality, model },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  )
+
+  const { messages, sendMessage, status } = useChat({
+    transport,
+    messages: savedMessages,
   })
 
-  // 考え中かどうか
-  const isLoading = status === 'streaming' || status === 'submitted'
+  const isLoading = status !== 'ready'
 
-  // キャラクター切り替え時に履歴を切り替え
-  useEffect(() => {
-    const saved = localStorage.getItem(getStorageKey(personality))
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved)
-        setMessages(parsed)
-      } catch {
-        localStorage.removeItem(getStorageKey(personality))
-        setMessages([])
-      }
-    } else {
-      setMessages([])
-    }
-    setCurrentPersonality(personality)
-  }, [personality])
-
-  // メッセージが変わるたびに保存
   useEffect(() => {
     if (messages.length > 0) {
-      localStorage.setItem(
-        getStorageKey(currentPersonality),
-        JSON.stringify(messages)
-      )
+      saveMessages(personality, model, messages)
     }
+  }, [messages, personality, model])
+
+  const bottomRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
-  // 送信処理
-  const handleSend = () => {
-    if (!input.trim() || isLoading) return
-    sendMessage(
-      { parts: [{ type: 'text', text: input }] },
-      { body: { personality: currentPersonality } }
-    )
-    setInput('')
-  }
+  const [inputValue, setInputValue] = useState('')
 
-  // このキャラの履歴を削除
-  const handleClear = () => {
-    if (confirm(`${PERSONALITIES[personality]}の履歴を削除しますか？`)) {
-      localStorage.removeItem(getStorageKey(personality))
-      setMessages([])
-    }
-  }
-
-  // 全キャラの履歴を削除
-  const handleClearAll = () => {
-    if (confirm('全キャラクターの履歴を削除しますか？')) {
-      Object.keys(PERSONALITIES).forEach(key => {
-        localStorage.removeItem(getStorageKey(key as PersonalityKey))
-      })
-      setMessages([])
-    }
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const text = inputValue.trim()
+    if (!text || isLoading) return
+    setInputValue('')
+    await sendMessage({ text })
   }
 
   return (
-    <div style={{ maxWidth: '600px', margin: '0 auto', padding: '20px' }}>
-      <h1>🤖 My AI Chat (Gemini)</h1>
-
-      {/* 性格切り替えボタン */}
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
-        {(Object.keys(PERSONALITIES) as PersonalityKey[]).map(key => (
-          <button
-            key={key}
-            onClick={() => {
-              if (!isLoading) setPersonality(key)
-            }}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '20px',
-              border: '2px solid',
-              cursor: isLoading ? 'not-allowed' : 'pointer',
-              fontWeight: personality === key ? 'bold' : 'normal',
-              backgroundColor: personality === key ? '#0070f3' : 'white',
-              color: personality === key ? 'white' : '#0070f3',
-              borderColor: '#0070f3',
-              opacity: isLoading ? 0.6 : 1,
-            }}
-          >
-            {PERSONALITIES[key]}
-          </button>
-        ))}
-      </div>
-
-      {/* 現在の性格 ＋ 削除ボタン */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '8px',
-      }}>
-        <p style={{ color: '#666', fontSize: '14px', margin: 0 }}>
-          現在の性格：<strong>{PERSONALITIES[personality]}</strong>
-
-          <span style={{ color: '#999', fontSize: '12px' }}>
-            （{messages.length > 0 ? `${messages.length}件の履歴あり` : '履歴なし'}）
-          </span>
-        </p>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={handleClear}
-            style={{
-              padding: '4px 12px',
-              backgroundColor: 'white',
-              color: '#ff4444',
-              border: '1px solid #ff4444',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontSize: '12px',
-            }}
-          >
-            🗑️ このキャラの履歴を削除
-          </button>
-          <button
-            onClick={handleClearAll}
-            style={{
-              padding: '4px 12px',
-              backgroundColor: 'white',
-              color: '#999',
-              border: '1px solid #999',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontSize: '12px',
-            }}
-          >
-            🗑️ 全履歴を削除
-          </button>
-        </div>
-      </div>
-
-      {/* メッセージ表示エリア */}
-      <div style={{
-        minHeight: '300px',
-        border: '1px solid #ccc',
-        padding: '10px',
-        marginBottom: '10px',
-        borderRadius: '8px',
-        maxHeight: '400px',
-        overflowY: 'auto',
-      }}>
-        {messages.length === 0 && !isLoading && (
-          <p style={{ color: '#999' }}>
-            {PERSONALITIES[personality]}との会話を始めましょう！
+    <div className="flex flex-col flex-1 overflow-hidden">
+      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {messages.length === 0 && (
+          <p className="text-center text-gray-400 mt-8 text-sm">
+            メッセージを送信してください
           </p>
         )}
-        {messages.map((message, index) => (
+        {messages.map((m) => (
           <div
-            key={index}
-            style={{
-              marginBottom: '12px',
-              textAlign: message.role === 'user' ? 'right' : 'left',
-            }}
+            key={m.id}
+            className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
-            {/* 名前表示 */}
-            <div style={{
-              fontSize: '11px',
-              color: '#999',
-              marginBottom: '2px',
-              textAlign: message.role === 'user' ? 'right' : 'left',
-            }}>
-              {message.role === 'user' ? '👤 あなた' : PERSONALITIES[personality]}
+            <div
+              className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm whitespace-pre-wrap ${m.role === 'user'
+                  ? 'bg-blue-500 text-white rounded-br-none'
+                  : 'bg-gray-100 text-gray-800 rounded-bl-none'
+                }`}
+            >
+              {m.parts.map((part, i) =>
+                part.type === 'text' ? <span key={i}>{part.text}</span> : null
+              )}
             </div>
-            <span style={{
-              display: 'inline-block',
-              padding: '8px 12px',
-              borderRadius: '12px',
-              backgroundColor: message.role === 'user' ? '#0070f3' : '#f0f0f0',
-              color: message.role === 'user' ? 'white' : 'black',
-              maxWidth: '80%',
-              whiteSpace: 'pre-wrap',
-            }}>
-              {message.parts.map((part, i) => {
-                if (part.type === 'text') {
-                  return <span key={i}>{part.text}</span>
-                }
-              })}
-            </span>
           </div>
         ))}
-
-        {/* 考え中の表示 */}
         {isLoading && (
-          <div style={{ textAlign: 'left', marginBottom: '12px' }}>
-            <div style={{
-              fontSize: '11px',
-              color: '#999',
-              marginBottom: '2px',
-            }}>
-              {PERSONALITIES[currentPersonality]}
+          <div className="flex justify-start">
+            <div className="bg-gray-100 rounded-2xl px-4 py-2 text-gray-400 text-sm animate-pulse">
+              考え中...
             </div>
-            <span style={{
-              display: 'inline-block',
-              padding: '8px 12px',
-              borderRadius: '12px',
-              backgroundColor: '#f0f0f0',
-              color: '#666',
-            }}>
-              ⏳ 考え中...
-            </span>
           </div>
         )}
+        <div ref={bottomRef} />
       </div>
 
-      {/* 入力エリア */}
-      <div style={{ display: 'flex', gap: '8px' }}>
+      <form onSubmit={handleSubmit} className="border-t p-3 flex gap-2">
         <input
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter') handleSend()
-          }}
-          placeholder={
-            isLoading
-              ? '返答を待っています...'
-              : `${PERSONALITIES[personality]}にメッセージを送る...`
-          }
+          value={inputValue}
+          onChange={(e) => setInputValue(e.target.value)}
+          placeholder="メッセージを入力..."
           disabled={isLoading}
-          style={{
-            flex: 1,
-            padding: '8px',
-            borderRadius: '8px',
-            border: '1px solid #ccc',
-            backgroundColor: isLoading ? '#f5f5f5' : 'white',
-            cursor: isLoading ? 'not-allowed' : 'text',
-          }}
+          className="flex-1 border rounded-full px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50"
         />
         <button
-          onClick={handleSend}
-          disabled={isLoading}
-          style={{
-            padding: '8px 16px',
-            backgroundColor: isLoading ? '#ccc' : '#0070f3',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: isLoading ? 'not-allowed' : 'pointer',
-          }}
+          type="submit"
+          disabled={isLoading || !inputValue.trim()}
+          className="bg-blue-500 text-white rounded-full px-5 py-2 text-sm font-medium hover:bg-blue-600 disabled:opacity-40"
         >
-          {isLoading ? '⏳' : '送信'}
+          送信
         </button>
-      </div>
+      </form>
+    </div>
+  )
+}
+
+export default function Page() {
+  const [personality, setPersonality] = useState<PersonalityKey>('tsundere')
+  const [model, setModel] = useState<ModelKey>('gemini_flash')
+  const [clearCount, setClearCount] = useState(0)
+
+  function handleClearHistory() {
+    clearHistory(personality, model)
+    setClearCount((n) => n + 1)
+  }
+
+  return (
+    <div className="flex flex-col h-screen max-w-2xl mx-auto bg-white shadow-xl">
+      <header className="border-b px-4 py-3 space-y-2 shrink-0">
+        <h1 className="text-lg font-bold text-gray-700">🤖 AIチャット</h1>
+
+        <div className="flex gap-2 flex-wrap">
+          {(Object.keys(PERSONALITIES) as PersonalityKey[]).map((p) => (
+            <button
+              key={p}
+              onClick={() => setPersonality(p)}
+              className={`px-3 py-1 rounded-full text-sm border transition ${personality === p
+                  ? 'bg-rose-500 text-white border-rose-500'
+                  : 'text-gray-600 border-gray-300 hover:border-rose-300'
+                }`}
+            >
+              {PERSONALITIES[p].label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex gap-2 flex-wrap">
+          {(Object.keys(MODELS) as ModelKey[]).map((m) => (
+            <button
+              key={m}
+              onClick={() => setModel(m)}
+              className={`px-3 py-1 rounded-full text-sm border transition ${model === m
+                  ? 'bg-blue-500 text-white border-blue-500'
+                  : 'text-gray-600 border-gray-300 hover:border-blue-300'
+                }`}
+            >
+              {MODELS[m].label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          onClick={handleClearHistory}
+          className="text-xs text-red-400 hover:text-red-600"
+        >
+          🗑 現在の履歴を削除
+        </button>
+      </header>
+
+      <ChatWindow
+        key={`${personality}-${model}-${clearCount}`}
+        personality={personality}
+        model={model}
+      />
     </div>
   )
 }
