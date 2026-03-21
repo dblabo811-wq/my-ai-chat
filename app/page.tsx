@@ -98,7 +98,12 @@ function ChatWindow({
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+
+      {/* ① 会話表示枠：淡いグレーブルー背景 */}
+      <div
+        className="flex-1 overflow-y-auto p-4 space-y-3"
+        style={{ backgroundColor: '#EBF5FB' }}
+      >
         {messages.length === 0 && (
           <p className="text-center text-gray-400 mt-8 text-sm">
             メッセージを送信してください
@@ -110,10 +115,20 @@ function ChatWindow({
             className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
           >
             <div
-              className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm whitespace-pre-wrap ${m.role === 'user'
-                  ? 'bg-blue-500 text-white rounded-br-none'
-                  : 'bg-gray-100 text-gray-800 rounded-bl-none'
-                }`}
+              className="max-w-[75%] rounded-2xl px-4 py-2 text-sm whitespace-pre-wrap shadow-sm"
+              style={
+                m.role === 'user'
+                  ? {
+                    backgroundColor: '#06C755',
+                    color: '#ffffff',
+                    borderBottomRightRadius: '4px',
+                  }
+                  : {
+                    backgroundColor: '#ffffff',
+                    color: '#1a1a1a',
+                    borderBottomLeftRadius: '4px',
+                  }
+              }
             >
               {m.parts.map((part, i) =>
                 part.type === 'text' ? <span key={i}>{part.text}</span> : null
@@ -123,7 +138,14 @@ function ChatWindow({
         ))}
         {isLoading && (
           <div className="flex justify-start">
-            <div className="bg-gray-100 rounded-2xl px-4 py-2 text-gray-400 text-sm animate-pulse">
+            <div
+              className="rounded-2xl px-4 py-2 text-sm animate-pulse shadow-sm"
+              style={{
+                backgroundColor: '#ffffff',
+                color: '#9ca3af',
+                borderBottomLeftRadius: '4px',
+              }}
+            >
               考え中...
             </div>
           </div>
@@ -131,18 +153,29 @@ function ChatWindow({
         <div ref={bottomRef} />
       </div>
 
-      <form onSubmit={handleSubmit} className="border-t p-3 flex gap-2">
+      {/* ② 入力エリア：白背景で会話枠と差別化 */}
+      <form
+        onSubmit={handleSubmit}
+        className="flex gap-2 px-3 py-3 border-t"
+        style={{ backgroundColor: '#FFFFFF' }}
+      >
         <input
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           placeholder="メッセージを入力..."
           disabled={isLoading}
-          className="flex-1 border rounded-full px-4 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-50"
+          className="flex-1 rounded-full px-4 py-2 text-sm outline-none disabled:opacity-50"
+          style={{
+            backgroundColor: '#F0F2F5',
+            border: '1px solid #E4E6EA',
+            color: '#1a1a1a',
+          }}
         />
         <button
           type="submit"
           disabled={isLoading || !inputValue.trim()}
-          className="bg-blue-500 text-white rounded-full px-5 py-2 text-sm font-medium hover:bg-blue-600 disabled:opacity-40"
+          className="rounded-full px-5 py-2 text-sm font-medium text-white transition disabled:opacity-40"
+          style={{ backgroundColor: '#06C755' }}
         >
           送信
         </button>
@@ -162,43 +195,60 @@ export default function Page() {
   }
 
   return (
-    <div className="flex flex-col h-screen max-w-2xl mx-auto bg-white shadow-xl">
-      <header className="border-b px-4 py-3 space-y-2 shrink-0">
-        <h1 className="text-lg font-bold text-gray-700">🤖 AIチャット v2</h1>
+    <div
+      className="flex flex-col h-screen max-w-2xl mx-auto shadow-xl"
+      style={{ backgroundColor: '#FFFFFF' }}
+    >
+      {/* ヘッダー */}
+      <header
+        className="px-4 py-3 space-y-2 shrink-0 border-b"
+        style={{ backgroundColor: '#FFFFFF' }}
+      >
+        <h1 className="text-lg font-bold" style={{ color: '#1a1a1a' }}>
+          🤖 AIチャット
+        </h1>
 
+        {/* キャラクター選択 */}
         <div className="flex gap-2 flex-wrap">
           {(Object.keys(PERSONALITIES) as PersonalityKey[]).map((p) => (
             <button
               key={p}
               onClick={() => setPersonality(p)}
-              className={`px-3 py-1 rounded-full text-sm border transition ${personality === p
-                  ? 'bg-rose-500 text-white border-rose-500'
-                  : 'text-gray-600 border-gray-300 hover:border-rose-300'
-                }`}
+              className="px-3 py-1 rounded-full text-sm font-medium border transition"
+              style={
+                personality === p
+                  ? { backgroundColor: '#06C755', color: '#fff', borderColor: '#06C755' }
+                  : { backgroundColor: '#fff', color: '#555', borderColor: '#ddd' }
+              }
             >
               {PERSONALITIES[p].label}
             </button>
           ))}
         </div>
 
+        {/* モデル選択 */}
         <div className="flex gap-2 flex-wrap">
           {(Object.keys(MODELS) as ModelKey[]).map((m) => (
             <button
               key={m}
               onClick={() => setModel(m)}
-              className={`px-3 py-1 rounded-full text-sm border transition ${model === m
-                  ? 'bg-blue-500 text-white border-blue-500'
-                  : 'text-gray-600 border-gray-300 hover:border-blue-300'
-                }`}
+              className="px-3 py-1 rounded-full text-sm font-medium border transition"
+              style={
+                model === m
+                  ? { backgroundColor: '#1D9BF0', color: '#fff', borderColor: '#1D9BF0' }
+                  : { backgroundColor: '#fff', color: '#555', borderColor: '#ddd' }
+              }
             >
               {MODELS[m].label}
             </button>
           ))}
         </div>
 
+        {/* 履歴削除 */}
         <button
           onClick={handleClearHistory}
-          className="text-xs text-red-400 hover:text-red-600"
+          className="text-xs"
+          style={{ color: '#ef4444' }}
         >
           🗑 現在の履歴を削除
         </button>
